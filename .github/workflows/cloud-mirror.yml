@@ -1,0 +1,29 @@
+name: Mirror cloud catalog for iOS
+on:
+  push:
+    paths: ['cloud/mirror.py','.github/workflows/cloud-mirror.yml']
+  schedule:
+    - cron: '4,19,34,49 * * * *'
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: cloud-catalog-mirror
+  cancel-in-progress: false
+jobs:
+  mirror:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 cloud/mirror.py
+      - name: Save public catalog
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add cloud-catalog.json
+          if ! git diff --cached --quiet; then
+            git commit -m 'Mirror public cloud catalog'
+            git pull --rebase origin main
+            git push origin HEAD:main
+          fi

@@ -60,3 +60,31 @@ s=s.replace("photo:safeURL(p.photo),price:p.price","photo:safeURL(p.photo)||old?
 s=s.replace("+(androidSyncState?' · '+androidSyncState:'')","+(cloudState?' · '+cloudState:androidSyncState?' · '+androidSyncState:'')")
 s=s.replace("Скидки · iOS 1.3","Скидки · iOS 1.4")
 p.write_text(s)
+
+
+# iOS can read the mirrored Cloudflare catalog even if workers.dev is unreachable.
+s=s.replace("async function loadCloudCatalog(){","async function loadDirectCloudCatalog(){")
+old="async function refresh(manual=false){"
+assert s.count(old)==1
+s=s.replace(old,"""async function loadCloudCatalog(){
+ const c=new AbortController(),timer=setTimeout(()=>c.abort(),8000);
+ try{
+  const r=await fetch('https://raw.githubusercontent.com/personalpro24-rgb/Skidki-iOS/main/cloud-catalog.json?t='+Date.now(),{cache:'no-store',signal:c.signal});
+  if(!r.ok)throw Error('HTTP '+r.status);
+  const n=await r.json();if(!Array.isArray(n.items)||n.items.length>5000)throw Error('Invalid mirror');
+  const combined=new Map((cloudFeed?.items||[]).filter(p=>p.checked>Date.now()-7*86400000).map(p=>[p.key,p]));
+  for(const p of n.items){
+   if(!p||typeof p.key!=='string'||!Number.isFinite(p.checked))continue;
+   const old=combined.get(p.key);if(!old||p.checked>=old.checked){
+    const history=Array.isArray(old?.history)?old.history.slice(-89):[];
+    if(!history.length||history[history.length-1][1]!==p.price)history.push([p.checked,p.price]);
+    combined.set(p.key,{...p,history});
+   }
+  }
+  cloudFeed={items:[...combined.values()].sort((a,b)=>b.checked-a.checked).slice(0,5000)};
+  save('skidki.cloud.catalog.v1',cloudFeed);cloudState='';
+ }catch{await loadDirectCloudCatalog()}finally{clearTimeout(timer)}
+}
+"""+old)
+s=s.replace("Скидки · iOS 1.4","Скидки · iOS 1.5")
+p.write_text(s)

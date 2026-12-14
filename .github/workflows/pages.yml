@@ -49,6 +49,7 @@ jobs:
           git add catalog.json
           if ! git diff --cached --quiet; then
             git commit -m 'Update observed prices'
+            git pull --rebase origin main
             git push origin HEAD:main
           fi
       - name: Version application cache
