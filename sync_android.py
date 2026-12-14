@@ -126,7 +126,7 @@ s=s.replace("KB:'krasnoeibeloe.ru'","KB:'krasnoeibeloe.ru',LENTA:'lenta.com',PER
 s=s.replace("Object.hasOwn(androidDomains,p.market)","Object.prototype.hasOwnProperty.call(androidDomains,p.market)")
 s=s.replace("if(discount>99||(['WB','DETMIR'].includes(p.market)&&discount<30))continue;","if(discount>99)continue;")
 s=s.replace("if(!p||typeof p!=='object'||!Object.prototype.hasOwnProperty.call(androidDomains,p.market)","if(!p||typeof p!=='object'||['BRISTOL','KB'].includes(p.market)||!Object.prototype.hasOwnProperty.call(androidDomains,p.market)")
-s=s.replace("Скидки · iOS 1.6","Скидки · iOS 1.7")
+s=s.replace("Скидки · iOS 1.6","Скидки · iOS 1.8")
 s+=r"""
 ;(()=>{
  const search=document.getElementById('search'), store=document.getElementById('store');
@@ -159,13 +159,37 @@ s+=r"""
  const cityList=document.createElement('datalist');cityList.id='android-cities';city.setAttribute('list',cityList.id);document.body.append(cityList);
  const region=document.createElement('label');region.className='android-city-filter';region.textContent='Город цены';region.append(city);
  const parent=store.closest('label')||store;parent.parentElement.insertBefore(region,parent);
- const note=document.createElement('small');note.textContent='Показываются общие цены и предложения выбранного города.';region.append(note);
- function cities(){const names=new Set(['Киров','Кирово-Чепецк','Москва','Санкт-Петербург','Казань','Екатеринбург','Нижний Новгород','Пермь','Самара','Новосибирск','Краснодар']);for(const p of data.items)if(p.priceCity)names.add(p.priceCity);cityList.replaceChildren();for(const n of [...names].sort((a,b)=>a.localeCompare(b,'ru'))){const o=document.createElement('option');o.value=n;cityList.append(o)}}
- city.addEventListener('focus',cities);city.addEventListener('change',()=>{save('skidki.city.v1',city.value.trim());render()});
+ const locate=document.createElement('button');locate.type='button';locate.className='android-locate';locate.textContent='◎ Моё местоположение';region.append(locate);
+ const note=document.createElement('small');note.setAttribute('role','status');note.setAttribute('aria-live','polite');region.append(note);
+ const locations=[['Киров',58.6035,49.6679],['Кирово-Чепецк',58.5539,50.0399],['Слободской',58.731,50.177],['Котельнич',58.303,48.347],['Яранск',57.304,47.886],['Тужа',57.603,47.94],['Вятские Поляны',56.226,51.064],['Омутнинск',58.665,52.18],['Советск',57.585,48.958],['Москва',55.7558,37.6176],['Санкт-Петербург',59.9343,30.3351],['Казань',55.7961,49.1064],['Екатеринбург',56.8389,60.6057],['Нижний Новгород',56.3269,44.0059],['Пермь',58.0105,56.2502],['Самара',53.1959,50.1002],['Новосибирск',55.0084,82.9357],['Краснодар',45.0355,38.9753],['Челябинск',55.1644,61.4368],['Уфа',54.7388,55.9721],['Ростов-на-Дону',47.2357,39.7015],['Красноярск',56.0153,92.8932],['Воронеж',51.6608,39.2003],['Волгоград',48.708,44.5133],['Омск',54.9885,73.3242],['Саратов',51.5336,46.0343],['Тюмень',57.153,65.5343],['Тольятти',53.5088,49.4192],['Ижевск',56.8527,53.2115],['Березники',59.408,56.805],['Барнаул',53.348,83.779],['Ульяновск',54.314,48.403],['Иркутск',52.287,104.282],['Хабаровск',48.48,135.071],['Ярославль',57.626,39.884],['Владивосток',43.115,131.886],['Томск',56.4977,84.9744],['Оренбург',51.768,55.097],['Кемерово',55.354,86.088],['Рязань',54.63,39.74],['Тула',54.193,37.617],['Калининград',54.71,20.51],['Сочи',43.585,39.723],['Архангельск',64.539,40.516],['Вологда',59.22,39.89],['Сыктывкар',61.668,50.836],['Йошкар-Ола',56.632,47.896],['Чебоксары',56.143,47.248],['Кострома',57.768,40.927],['Тверь',56.859,35.917],['Пенза',53.195,45.018],['Липецк',52.61,39.594],['Белгород',50.595,36.587],['Курск',51.73,36.193],['Смоленск',54.783,32.045],['Брянск',53.243,34.364],['Иваново',57.0,40.973],['Владимир',56.13,40.407],['Мурманск',68.97,33.075],['Петрозаводск',61.785,34.346],['Набережные Челны',55.743,52.395],['Магнитогорск',53.407,58.98],['Ставрополь',45.043,41.969],['Астрахань',46.349,48.04],['Сургут',61.254,73.396],['Нижневартовск',60.939,76.569]];
+ let locationMessage='';
+ function nearestCity(lat,lon,accuracy){
+  const rad=Math.PI/180;
+  const ranks=locations.map(([name,y,x])=>{const a=Math.sin((y-lat)*rad/2)**2+Math.cos(lat*rad)*Math.cos(y*rad)*Math.sin((x-lon)*rad/2)**2;return {name,km:12742*Math.asin(Math.sqrt(Math.min(1,a)))} }).sort((a,b)=>a.km-b.km);
+  const nearest=ranks[0],margin=Math.max(0,accuracy||0)/1000;
+  if(!nearest||margin>10||nearest.km+margin>25||(ranks[1]&&ranks[1].km-nearest.km<2*margin))return null;
+  return nearest.name;
+ }
+ locate.onclick=()=>{
+  if(!navigator.geolocation){locationMessage='Геолокация недоступна. Выберите город вручную.';render();return}
+  locate.disabled=true;locationMessage='Определяем город…';render();
+  navigator.geolocation.getCurrentPosition(pos=>{
+   locate.disabled=false;
+   const name=nearestCity(pos.coords.latitude,pos.coords.longitude,pos.coords.accuracy);
+   if(name){city.value=name;save('skidki.city.v1',name);locationMessage='Город определён: '+name+'.'}
+   else locationMessage='Не удалось уверенно определить город. Выберите его вручную.';
+   render();
+  },err=>{locate.disabled=false;locationMessage=err.code===1?'Доступ к геолокации не разрешён. Выберите город вручную или разрешите доступ в настройках iOS.':'Не удалось получить местоположение. Выберите город вручную.';render()},{enableHighAccuracy:false,timeout:12000,maximumAge:60000});
+ };
+
+ function cities(){const names=new Set(locations.map(x=>x[0]));for(const p of data.items)if(p.priceCity)names.add(p.priceCity);cityList.replaceChildren();for(const n of [...names].sort((a,b)=>a.localeCompare(b,'ru'))){const o=document.createElement('option');o.value=n;cityList.append(o)}}
+ city.addEventListener('focus',cities);city.addEventListener('change',()=>{locationMessage='';save('skidki.city.v1',city.value.trim());render()});
  const originalRender=render;
  render=function(...args){
   const original=data;
   const regionName=city.value.trim().toLocaleLowerCase('ru');
+  const localCount=original.items.filter(p=>p.priceCity&&p.priceCity.toLocaleLowerCase('ru')===regionName).length;
+  note.textContent=(locationMessage?locationMessage+' ':'')+(regionName?(localCount?'Местных предложений: '+localCount+'. ':'Нет подтверждённых цен для этого города. ')+'Товары без указанного региона показываются отдельно как общие цены; наличие уточняйте в магазине.':'Все города. Координаты не передаются на сервер.');
   try{data={...original,items:original.items.filter(p=>!['BRISTOL','KB'].includes(p.market)&&(!regionName||!p.priceCity||p.priceCity.toLocaleLowerCase('ru')===regionName))};return originalRender.apply(this,args)}
   finally{data=original}
  };
@@ -174,3 +198,5 @@ s+=r"""
 """
 p.write_text(s)
 with Path("app/site/style.css").open("a") as f:f.write("\n.android-city-filter{display:flex;flex-direction:column;gap:6px;min-width:0;font-size:13px;margin:6px 0}.android-city-filter input{width:100%;min-height:44px;border:0;border-radius:12px;padding:10px;background:#f1f2f5;color:#242424}.android-city-filter small{font-size:11px;opacity:.72}\n")
+
+with Path("app/site/style.css").open("a") as f:f.write("\n.android-locate{min-height:44px;background:#fff0f3;color:#b60e35;border:1px solid #e8bbc5;border-radius:12px;font-weight:600;padding:10px}.android-locate:disabled{opacity:.6}\n")

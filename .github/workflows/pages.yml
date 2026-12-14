@@ -44,6 +44,7 @@ jobs:
       - name: Collect prices
         run: python app/scripts/collect.py
       - name: Save catalog history
+        continue-on-error: true
         run: |
           cp app/site/data/catalog.json catalog.json
           git config user.name 'github-actions[bot]'
