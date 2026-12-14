@@ -88,3 +88,32 @@ s=s.replace(old,"""async function loadCloudCatalog(){
 """+old)
 s=s.replace("Скидки · iOS 1.4","Скидки · iOS 1.5")
 p.write_text(s)
+
+
+# Accumulate partial Android uploads instead of replacing all previous observations.
+s=p.read_text()
+a=s.index("async function loadAndroidCatalog(){")
+b=s.index("\nlet cloudFeed=",a)
+s=s[:a]+"""function combineAndroidFeeds(...feeds){
+ const cutoff=Date.now()-7*86400000, map=new Map();
+ for(const feed of feeds)for(const p of (Array.isArray(feed?.items)?feed.items:[])){
+  if(!p||!p.market||!p.url||!Number.isFinite(p.checked)||p.checked<cutoff||p.checked>Date.now()+300000)continue;
+  const key=[p.market,p.url,p.priceKind||'',p.priceCity||''].join('|'), old=map.get(key);
+  if(!old||p.checked>=old.checked)map.set(key,{...p,photo:p.photo||old?.photo||''});
+ }
+ return {items:[...map.values()].sort((a,b)=>b.checked-a.checked).slice(0,8000)};
+}
+async function loadAndroidCatalog(){
+ const get=async(url)=>{const c=new AbortController(),timer=setTimeout(()=>c.abort(),15000);
+  try{const r=await fetch(url,{cache:'no-store',signal:c.signal});if(!r.ok)throw Error('HTTP '+r.status);const n=await r.json();if(!Array.isArray(n.items)||n.items.length>10000)throw Error('Invalid catalog');return n}catch{return null}finally{clearTimeout(timer)}};
+ const raw='https://raw.githubusercontent.com/personalpro24-rgb/Skidki-iOS/main/', stamp='?t='+Date.now();
+ const [archive,current,seed]=await Promise.all([get(raw+'android-archive.json'+stamp),get(raw+'android-catalog.json'+stamp),androidFeed?Promise.resolve(null):get('./data/android-archive.json')]);
+ androidFeed=combineAndroidFeeds(seed,androidFeed,archive,current);
+ save('skidki.android.catalog.v1',androidFeed);
+ androidSyncState=archive||current?'':'Нет связи с Android-каталогом';return androidFeed;
+}
+"""+s[b:]
+# Keep a stale mirror from preventing live cloud retrieval.
+s=s.replace("save('skidki.cloud.catalog.v1',cloudFeed);cloudState='';\n }catch{await loadDirectCloudCatalog()}","save('skidki.cloud.catalog.v1',cloudFeed);cloudState='';\n  if(!n.updated||Date.now()-n.updated>600000){await loadDirectCloudCatalog();if(cloudState&&cloudFeed.items.length)cloudState='Облако: сохранённые данные';}\n }catch{await loadDirectCloudCatalog()}")
+s=s.replace("Скидки · iOS 1.5","Скидки · iOS 1.6")
+p.write_text(s)

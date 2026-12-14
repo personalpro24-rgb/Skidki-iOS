@@ -38,3 +38,6 @@ const x=mergeAndroidCatalog(b,{items:[p,{...p,url:'https://example.com/a'},{...p
 if(x.items.length!==1||x.items[0].discount!==50||x.items[0].history.length!==2||!x.sources.WB.ok)throw Error('merge test');
 const y=mergeAndroidCatalog(x,{items:[{...p,checked:t-1000,price:150}]},t);
 if(y.items[0].price!==100)throw Error('newest price test');
+
+const z=mergeAndroidCatalog(x,{items:[{...p,market:'OZON',url:'https://www.ozon.ru/product/test-123/',checked:t+100}]},t+100);
+if(z.items.length!==2||!z.items.some(p=>p.market==='WB'))throw Error('partial snapshot must not remove other markets');
