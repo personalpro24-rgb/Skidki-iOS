@@ -24,6 +24,7 @@ jobs:
           test -f Skidki-iOS.zip
           unzip -q Skidki-iOS.zip 'site/*' 'scripts/*' -d app
           if [ -f catalog.json ]; then cp catalog.json app/site/data/catalog.json; fi
+          cp android-archive.json app/site/data/android-archive.json
           if [ -f android-archive.json ]; then cp android-archive.json app/site/data/android-archive.json; fi
       - name: Apply storefront availability UI
         run: |

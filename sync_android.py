@@ -117,3 +117,44 @@ async function loadAndroidCatalog(){
 s=s.replace("save('skidki.cloud.catalog.v1',cloudFeed);cloudState='';\n }catch{await loadDirectCloudCatalog()}","save('skidki.cloud.catalog.v1',cloudFeed);cloudState='';\n  if(!n.updated||Date.now()-n.updated>600000){await loadDirectCloudCatalog();if(cloudState&&cloudFeed.items.length)cloudState='Облако: сохранённые данные';}\n }catch{await loadDirectCloudCatalog()}")
 s=s.replace("Скидки · iOS 1.5","Скидки · iOS 1.6")
 p.write_text(s)
+
+
+# Preserve the accumulated Android feed across partial scans and recover on a new device.
+s=p.read_text()
+a=s.index("async function loadAndroidCatalog(){")
+b=s.index("let cloudFeed=",a)
+s=s[:a]+"""function combineAndroidFeeds(feeds, now=Date.now()){
+ const rows=new Map();
+ for(const feed of feeds)for(const p of feed?.items||[]){
+  if(!p||!p.market||!p.url||!Number.isFinite(p.checked)||p.checked<now-7*86400000||p.checked>now+300000)continue;
+  const k=[p.market,p.url,p.priceKind||'',p.priceCity||''].join('|'),old=rows.get(k);
+  if(!old||p.checked>=old.checked)rows.set(k,{...p,photo:p.photo||old?.photo||''});
+ }
+ return {items:[...rows.values()].sort((a,b)=>b.checked-a.checked).slice(0,5000)};
+}
+async function loadAndroidCatalog(){
+ const root='https://raw.githubusercontent.com/personalpro24-rgb/Skidki-iOS/main/';
+ const get=async path=>{
+  const c=new AbortController(),timer=setTimeout(()=>c.abort(),15000);
+  try{
+   const r=await fetch(root+path+'?t='+Date.now(),{cache:'no-store',signal:c.signal});
+   if(!r.ok)throw Error('HTTP '+r.status);
+   const n=await r.json();if(!Array.isArray(n.items)||n.items.length>10000)throw Error('Invalid catalog');
+   return n;
+  }finally{clearTimeout(timer)}
+ };
+ const results=await Promise.allSettled([get('android-archive.json'),get('android-catalog.json'),fetch('./data/android-archive.json',{cache:'no-store'}).then(r=>r.ok?r.json():null)]);
+ const feeds=results.filter(x=>x.status==='fulfilled'&&x.value&&Array.isArray(x.value.items)).map(x=>x.value);
+ androidFeed=combineAndroidFeeds([androidFeed,...feeds]);
+ save('skidki.android.catalog.v1',androidFeed);
+ androidSyncState=feeds.length?'':'Нет связи с Android-каталогом';
+ return androidFeed;
+}
+"""+s[b:]
+# Support current Android storefronts; disabled stores remain excluded.
+s=s.replace("KB:'krasnoeibeloe.ru'","KB:'krasnoeibeloe.ru',LENTA:'lenta.com',PEREKRESTOK:'perekrestok.ru',METRO:'metro-cc.ru'")
+s=s.replace("if(!p||typeof p!=='object'||!Object.hasOwn(androidDomains,p.market)","if(!p||typeof p!=='object'||['BRISTOL','KB'].includes(p.market)||!Object.prototype.hasOwnProperty.call(androidDomains,p.market)")
+# Do not hide legitimate Android offers merely because the previous price is unavailable.
+s=s.replace("if(discount>99||(['WB','DETMIR'].includes(p.market)&&discount<30))continue;","if(discount>99)continue;")
+s=s.replace("Скидки · iOS 1.5","Скидки · iOS 1.6")
+p.write_text(s)
