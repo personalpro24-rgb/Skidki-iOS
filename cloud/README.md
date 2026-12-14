@@ -1,0 +1,8 @@
+# Skidki cloud (staging)
+Not deployed; existing Android/iOS applications remain unchanged.
+1. Cloudflare Free account: create D1 database named skidki-catalog and enable workers.dev.
+2. In GitHub Settings → Secrets and variables → Actions, set variables CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_D1_ID (database UUID), secrets CLOUDFLARE_API_TOKEN (account-scoped Workers Scripts Edit and D1 Edit as required, plus account read) and CATALOG_ADMIN_SECRET (random 32+ characters). Never put secrets into files, APK, or chat.
+3. Run Cloud catalog — deploy manually in Actions. Check /health at the actual deployed URL.
+4. Admin creates a one-time invitation via POST /admin/invite with Authorization: Bearer admin secret. Android will redeem it via POST /enroll and store its own token securely (client integration pending). Revoke via /admin/revoke using deviceId. Do not distribute admin token.
+5. POST /submit uses device token and up to 30 public product records per 5 minutes. Only publish voluntarily shared public offer data. No cookies, user IDs, personal addresses, search text or favorites. Clients still need incremental upload, verified public product links, opt-in and retry/backoff. GET /catalog and /history are public. Photos intentionally omitted until image URL validation is implemented. No claim that contributed prices are independently verified: authorized clients could still send incorrect values. Limited pilot only.
+6. Budget 16,000 accepted observations per UTC day (multiple D1 writes per observation, other queries also count); D1 free quota may still stop requests. Retention pruning and client integration are pending before wider release. No change to Android or existing PWA until end-to-end testing.
