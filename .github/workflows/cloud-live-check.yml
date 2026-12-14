@@ -9,6 +9,7 @@ jobs:
   check:
     runs-on: ubuntu-24.04
     steps:
+      - uses: actions/checkout@v4
       - name: Test live Worker health and catalog
         run: |
           python3 - <<'PY'
@@ -25,4 +26,47 @@ jobs:
                   print(path,'HTTP',e.code,e.read(500).decode(errors='replace'))
               except Exception as e:
                   print(path,type(e).__name__,str(e))
+          PY
+      - name: Check automatic registration and import real catalog sample
+        run: |
+          python3 - <<'PY'
+          import json, urllib.request, urllib.error, sys, time
+          base='https://skidki-catalog.personalpro24.workers.dev'
+          agent='SkidkiCatalogDiagnostics/1.0 (+https://personalpro24-rgb.github.io/Skidki-iOS/)'
+          def call(path, data=None, token=None):
+              headers={'User-Agent':agent,'Accept':'application/json'}
+              if data is not None: headers['Content-Type']='application/json'
+              if token: headers['Authorization']='Bearer '+token
+              req=urllib.request.Request(base+path, data=None if data is None else json.dumps(data).encode(),headers=headers)
+              try:
+                  with urllib.request.urlopen(req,timeout=15) as r:
+                      result=json.load(r)
+                      print(path,'HTTP',r.status,flush=True)
+                      return result
+              except urllib.error.HTTPError as e:
+                  print(path,'HTTP',e.code,e.read(500).decode(errors='replace'),flush=True)
+                  return None
+              except Exception as e:
+                  print(path,type(e).__name__,str(e),flush=True)
+                  return None
+          health=call('/health')
+          print('Health:',health,flush=True)
+          if not health or not health.get('autoEnroll'): sys.exit(1)
+          catalog=call('/catalog?limit=1')
+          if catalog is None: sys.exit(1)
+          r=call('/enroll/auto',{'consent':True,'version':1})
+          if not r or not r.get('token'): sys.exit(1)
+          print('Registration succeeded; credentials not logged',flush=True)
+          data=json.load(open('android-catalog.json'))
+          fresh=[p for p in data['items'] if p.get('market') in ('WB','OZON','DETMIR') and 0<p.get('price',0)<=1e7 and time.time()*1000-172800000<=p.get('checked',0)<=time.time()*1000+60000]
+          if not fresh: raise SystemExit('No fresh real observations for test')
+          fresh.sort(key=lambda x:x['checked'],reverse=True)
+          fields=('market','title','url','price','before','priceKind','priceCity','checked')
+          sample={k:fresh[0][k] for k in fields if k in fresh[0]}
+          result=call('/submit',{'items':[sample]},r['token'])
+          print('Submission:',result,flush=True)
+          if not result or result.get('accepted')!=1: sys.exit(1)
+          result=call('/catalog?limit=1')
+          print('Catalog rows:',len(result.get('items',[])) if result else 0,flush=True)
+          if not result or not result.get('items'): sys.exit(1)
           PY
