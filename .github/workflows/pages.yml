@@ -2,7 +2,7 @@ name: Skidki iOS — каталог и публикация
 on:
   push:
     branches: [main]
-    paths: ['Skidki-iOS.zip', '.github/workflows/pages.yml', 'patch_ui.py']
+    paths: ['Skidki-iOS.zip', '.github/workflows/pages.yml', 'patch_ui.py', 'sync_android.py', 'test_sync.js']
   workflow_dispatch:
   schedule:
     - cron: '17 */6 * * *'
@@ -25,7 +25,11 @@ jobs:
           unzip -q Skidki-iOS.zip 'site/*' 'scripts/*' -d app
           if [ -f catalog.json ]; then cp catalog.json app/site/data/catalog.json; fi
       - name: Apply storefront availability UI
-        run: python3 patch_ui.py
+        run: |
+          python3 patch_ui.py
+          python3 sync_android.py
+          node test_sync.js
+          node --check app/site/app.js
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
