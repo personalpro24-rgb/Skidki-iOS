@@ -9,3 +9,40 @@ assert s.count(old)==1
 s=s.replace(old,"data=mergeAndroidCatalog(n,await loadAndroidCatalog());for(const p of data.items)")
 s=s.replace("Скидки · iOS 1.1","Скидки · iOS 1.2")
 p.write_text(s)
+
+
+# Fetch independently from the hosted catalog; avoid raw GitHub cache, retain previous data on network failure.
+a=s.index("async function loadAndroidCatalog(){")
+b=s.index("async function refresh(){",a)
+s=s[:a]+"""let androidSyncState='';let androidFeed=safeParse('skidki.android.catalog.v1',null);let baseCatalog=safeParse('skidki.base.catalog.v1',null)||{items:[],sources:{},updated:null};
+async function loadAndroidCatalog(){
+ try{
+  const c=new AbortController(),timer=setTimeout(()=>c.abort(),15000);
+  let r;try{r=await fetch('https://raw.githubusercontent.com/personalpro24-rgb/Skidki-iOS/main/android-catalog.json?t='+Date.now(),{cache:'no-store',signal:c.signal})}finally{clearTimeout(timer)}
+  if(!r.ok)throw Error('HTTP '+r.status);
+  const n=await r.json();if(!Array.isArray(n.items)||n.items.length>10000)throw Error('Invalid catalog');
+  androidFeed=n;save('skidki.android.catalog.v1',n);androidSyncState='';return n;
+ }catch{androidSyncState='Нет связи с Android-каталогом';return androidFeed}
+}
+"""+s[b:]
+a=s.index("async function refresh(){")
+b=s.index("function setTab(",a)
+s=s[:a]+"""async function refresh(manual=false){
+ if(loading)return;loading=true;error='';if(!data.items.length||manual===true)render();
+ try{
+  const base=async()=>{try{const r=await fetch('./data/catalog.json',{cache:'no-store'});if(!r.ok)throw Error();const n=await r.json();if(!Array.isArray(n.items))throw Error();baseCatalog=n;save('skidki.base.catalog.v1',n)}catch{error='Нет связи с основным каталогом.'}};
+  await Promise.all([base(),loadAndroidCatalog()]);
+  data=mergeAndroidCatalog(baseCatalog,androidFeed);
+  for(const p of data.items)if(favorites[p.key])favorites[p.key]=p;
+  save('skidki.favorites.v1',favorites);
+ }finally{loading=false;render()}
+}
+"""+s[b:]
+old="(data.updated?'Каталог: '+date(data.updated)+' · ':'')+items.length+' товаров'"
+new="(items.length?'Цены проверены: '+date(Math.max(...items.map(p=>p.checked||0)))+' · ':'')+items.length+' товаров'+(androidSyncState?' · '+androidSyncState:'')"
+assert s.count(old)==1
+s=s.replace(old,new)
+s=s.replace("$('refresh').onclick=refresh","$('refresh').onclick=()=>refresh(true)")
+s=s.replace("if(!document.hidden)refresh()},300000)","if(!document.hidden)refresh()},60000)")
+s=s.replace("Скидки · iOS 1.2","Скидки · iOS 1.3")
+p.write_text(s)
