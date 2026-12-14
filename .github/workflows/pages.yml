@@ -34,6 +34,7 @@ jobs:
           node --check app/site/invite.js
           node test_sync.js
           node --check app/site/app.js
+          node --check app/site/seed.js
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'

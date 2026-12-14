@@ -14,7 +14,14 @@ try:
         errors=[]
         page.on('pageerror',lambda e: errors.append(str(e)))
         page.route('https://**/*',lambda route: route.abort())
+        page.add_init_script("""(() => {
+          const fetchNow=window.fetch.bind(window);
+          window.fetch=(...args)=>{const u=String(args[0]);if(u.includes('catalog.json')||u.includes('android-archive.json')||u.includes('workers.dev'))return new Promise((resolve,reject)=>setTimeout(()=>fetchNow(...args).then(resolve,reject),5000));return fetchNow(...args)};
+        })()""")
         page.goto(url,wait_until='domcontentloaded')
+        page.locator('#offers .card').first.wait_for(state='visible',timeout=2000)
+        assert page.evaluate('loading')==True, 'Catalog must render while network is still pending'
+        print('Startup products render before slow network response')
         locate=page.get_by_role('button',name='Моё местоположение',exact=False)
         locate.wait_for(state='visible',timeout=8000)
         locate.click()

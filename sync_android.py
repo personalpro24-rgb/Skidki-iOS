@@ -202,3 +202,92 @@ with Path("app/site/style.css").open("a") as f:f.write("\n.android-city-filter{d
 with Path("app/site/style.css").open("a") as f:f.write("\n.android-locate{min-height:44px;background:#fff0f3;color:#b60e35;border:1px solid #e8bbc5;border-radius:12px;font-weight:600;padding:10px}.android-locate:disabled{opacity:.6}\n")
 
 with Path("app/site/style.css").open("a") as f:f.write("\n.android-city-filter{background:white;border-radius:16px;padding:12px;margin:12px 0}.android-city-filter input{box-sizing:border-box}\n")
+
+
+# Fast startup: render saved records immediately, then merge each source as it arrives.
+s=p.read_text()
+a=s.index("async function refresh(manual=false){")
+b=s.index("function setTab(",a)
+s=s[:a]+"""function rebuildCatalog(){
+ data=mergeAndroidCatalog(mergeAndroidCatalog(baseCatalog,androidFeed),cloudFeed);
+}
+let paintPending=false;
+function publishCatalog(){
+ if(paintPending)return;
+ paintPending=true;
+ setTimeout(()=>{paintPending=false;rebuildCatalog();render()},80);
+}
+async function refresh(manual=false){
+ if(loading)return;loading=true;error='';render();
+ try{
+  const base=async()=>{
+   const c=new AbortController(),timer=setTimeout(()=>c.abort(),8000);
+   try{
+    const r=await fetch('./data/catalog.json',{cache:'no-store',signal:c.signal});if(!r.ok)throw Error('HTTP '+r.status);
+    const n=await r.json();if(!Array.isArray(n.items))throw Error('Invalid catalog');
+    baseCatalog=n;save('skidki.base.catalog.v1',n);publishCatalog();
+   }catch{error='Нет связи с основным каталогом.'}finally{clearTimeout(timer)}
+  };
+  await Promise.allSettled([base(),loadAndroidCatalog(),loadCloudCatalog().then(publishCatalog)]);
+  rebuildCatalog();
+  for(const p of data.items)if(favorites[p.key])favorites[p.key]=p;
+  save('skidki.favorites.v1',favorites);
+ }finally{loading=false;render()}
+}
+"""+s[b:]
+a=s.index("async function loadAndroidCatalog(){")
+b=s.index("let cloudFeed=",a)
+s=s[:a]+"""async function loadAndroidCatalog(){
+ const raw='https://raw.githubusercontent.com/personalpro24-rgb/Skidki-iOS/main/',stamp='?t='+Date.now();
+ let received=0;
+ const get=async(url,ms)=>{
+  const c=new AbortController(),timer=setTimeout(()=>c.abort(),ms);
+  try{
+   const r=await fetch(url,{cache:'no-store',signal:c.signal});if(!r.ok)throw Error('HTTP '+r.status);
+   const n=await r.json();if(!Array.isArray(n.items)||n.items.length>10000)throw Error('Invalid catalog');
+   androidFeed=combineAndroidFeeds(androidFeed,n);received++;androidSyncState='';publishCatalog();
+  }catch{}finally{clearTimeout(timer)}
+ };
+ await Promise.all([get('./data/android-archive.json',8000),get(raw+'android-archive.json'+stamp,10000),get(raw+'android-catalog.json'+stamp,10000)]);
+ if(received)save('skidki.android.catalog.v1',androidFeed);
+ androidSyncState=received?'':'Нет связи с Android-каталогом';return androidFeed;
+}
+"""+s[b:]
+old="render();refresh();"
+assert s.count(old)==1
+s=s.replace(old,"androidFeed=combineAndroidFeeds(window.__SKIDKI_SEED__,androidFeed);rebuildCatalog();render();refresh();")
+# Merge the mirror before trying the slow direct cloud endpoint.
+s=s.replace("save('skidki.cloud.catalog.v1',cloudFeed);cloudState='';","save('skidki.cloud.catalog.v1',cloudFeed);cloudState='';publishCatalog();")
+s=s.replace("Скидки · iOS 1.9","Скидки · iOS 2.0")
+p.write_text(s)
+
+# Embed a small representative startup catalog from real recent observations, no network dependency.
+import json,time
+root=Path("app/site")
+rows={}
+now=int(time.time()*1000)
+for name in ("catalog.json","android-archive.json","android-catalog.json"):
+    path=root/"data"/name if (root/"data"/name).exists() else Path(name)
+    if not path.exists():continue
+    for row in json.loads(path.read_text()).get("items",[]):
+        if not isinstance(row,dict) or not row.get("market") or not row.get("url") or not isinstance(row.get("checked"),(int,float)) or not isinstance(row.get("price"),(int,float)):continue
+        if not now-7*86400000<=row["checked"]<=now+300000 or not 0<row["price"]<1e9:continue
+        if row["market"] in ("KB","BRISTOL"):continue
+        key=tuple(row.get(k,"") for k in ("market","url","priceKind","priceCity"))
+        old=rows.get(key,{})
+        if row["checked"]>=old.get("checked",0):
+            rows[key]=dict(row,photo=row.get("photo") or old.get("photo",""),history=row.get("history",[])[-2:])
+items=[]
+counts={}
+for row in sorted(rows.values(),key=lambda x:x["checked"],reverse=True):
+    m=row["market"]
+    if counts.get(m,0)>=12:continue
+    counts[m]=counts.get(m,0)+1
+    items.append(row)
+assert items,"No real startup catalog observations"
+(root/"seed.js").write_text("window.__SKIDKI_SEED__="+json.dumps({"items":items},ensure_ascii=True,separators=(",",":"))+";\n")
+html=root/"index.html";z=html.read_text();assert z.count('<script src="app.js" defer></script>')==1
+html.write_text(z.replace('<script src="app.js" defer></script>','<script src="seed.js" defer></script><script src="app.js" defer></script>'))
+sw=root/"sw.js";z=sw.read_text();assert "'./app.js'" in z
+sw.write_text(z.replace("'./app.js'","'./seed.js','./app.js'"))
+print("Startup products:",len(items))
