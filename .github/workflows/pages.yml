@@ -24,12 +24,12 @@ jobs:
           test -f Skidki-iOS.zip
           unzip -q Skidki-iOS.zip 'site/*' 'scripts/*' -d app
           if [ -f catalog.json ]; then cp catalog.json app/site/data/catalog.json; fi
-          cp android-archive.json app/site/data/android-archive.json
           if [ -f android-archive.json ]; then cp android-archive.json app/site/data/android-archive.json; fi
       - name: Apply storefront availability UI
         run: |
           python3 patch_ui.py
           python3 sync_android.py
+          # Preserve offline recovery seed; app code is independently versioned.
           cp cloud/admin/invite.* app/site/
           node --check app/site/invite.js
           node test_sync.js

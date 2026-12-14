@@ -119,42 +119,58 @@ s=s.replace("Скидки · iOS 1.5","Скидки · iOS 1.6")
 p.write_text(s)
 
 
-# Preserve the accumulated Android feed across partial scans and recover on a new device.
+
+# Android-compatible storefronts and search controls.
 s=p.read_text()
-a=s.index("async function loadAndroidCatalog(){")
-b=s.index("let cloudFeed=",a)
-s=s[:a]+"""function combineAndroidFeeds(feeds, now=Date.now()){
- const rows=new Map();
- for(const feed of feeds)for(const p of feed?.items||[]){
-  if(!p||!p.market||!p.url||!Number.isFinite(p.checked)||p.checked<now-7*86400000||p.checked>now+300000)continue;
-  const k=[p.market,p.url,p.priceKind||'',p.priceCity||''].join('|'),old=rows.get(k);
-  if(!old||p.checked>=old.checked)rows.set(k,{...p,photo:p.photo||old?.photo||''});
- }
- return {items:[...rows.values()].sort((a,b)=>b.checked-a.checked).slice(0,5000)};
-}
-async function loadAndroidCatalog(){
- const root='https://raw.githubusercontent.com/personalpro24-rgb/Skidki-iOS/main/';
- const get=async path=>{
-  const c=new AbortController(),timer=setTimeout(()=>c.abort(),15000);
-  try{
-   const r=await fetch(root+path+'?t='+Date.now(),{cache:'no-store',signal:c.signal});
-   if(!r.ok)throw Error('HTTP '+r.status);
-   const n=await r.json();if(!Array.isArray(n.items)||n.items.length>10000)throw Error('Invalid catalog');
-   return n;
-  }finally{clearTimeout(timer)}
- };
- const results=await Promise.allSettled([get('android-archive.json'),get('android-catalog.json'),fetch('./data/android-archive.json',{cache:'no-store'}).then(r=>r.ok?r.json():null)]);
- const feeds=results.filter(x=>x.status==='fulfilled'&&x.value&&Array.isArray(x.value.items)).map(x=>x.value);
- androidFeed=combineAndroidFeeds([androidFeed,...feeds]);
- save('skidki.android.catalog.v1',androidFeed);
- androidSyncState=feeds.length?'':'Нет связи с Android-каталогом';
- return androidFeed;
-}
-"""+s[b:]
-# Support current Android storefronts; disabled stores remain excluded.
 s=s.replace("KB:'krasnoeibeloe.ru'","KB:'krasnoeibeloe.ru',LENTA:'lenta.com',PEREKRESTOK:'perekrestok.ru',METRO:'metro-cc.ru'")
-s=s.replace("if(!p||typeof p!=='object'||!Object.hasOwn(androidDomains,p.market)","if(!p||typeof p!=='object'||['BRISTOL','KB'].includes(p.market)||!Object.prototype.hasOwnProperty.call(androidDomains,p.market)")
-# Do not hide legitimate Android offers merely because the previous price is unavailable.
+s=s.replace("Object.hasOwn(androidDomains,p.market)","Object.prototype.hasOwnProperty.call(androidDomains,p.market)")
 s=s.replace("if(discount>99||(['WB','DETMIR'].includes(p.market)&&discount<30))continue;","if(discount>99)continue;")
-s=s.replace("Скидки · iOS 1.5","Скидки · iOS 1.6")
+s=s.replace("if(!p||typeof p!=='object'||!Object.prototype.hasOwnProperty.call(androidDomains,p.market)","if(!p||typeof p!=='object'||['BRISTOL','KB'].includes(p.market)||!Object.prototype.hasOwnProperty.call(androidDomains,p.market)")
+s=s.replace("Скидки · iOS 1.6","Скидки · iOS 1.7")
+s+=r"""
+;(()=>{
+ const search=document.getElementById('search'), store=document.getElementById('store');
+ if(!search||!store)return;
+ const extra={LENTA:'Лента',PEREKRESTOK:'Перекрёсток',METRO:'METRO'};
+ for(const option of [...store.options])if(['KB','BRISTOL'].includes(option.value))option.remove();
+ for(const [id,name] of Object.entries(extra))if(![...store.options].some(o=>o.value===id)){const o=document.createElement('option');o.value=id;o.textContent=name;store.append(o)}
+ const oldLabel=label;
+ label=function(id){return extra[id]||oldLabel(id)};
+ const rail=document.querySelector('.stores');
+ if(rail){
+  for(const b of rail.querySelectorAll('button'))if(['KB','BRISTOL'].includes(b.dataset.market))b.remove();
+  for(const [id,name] of Object.entries(extra))if(!rail.querySelector('[data-market="'+id+'"]')){
+   const b=document.createElement('button');b.type='button';b.dataset.market=id;
+   const tile=document.createElement('div');tile.className='store-symbol';tile.textContent=name[0];tile.style.background='#275c91';tile.style.color='#fff';tile.style.borderRadius='12px';tile.style.padding='12px';
+   const span=document.createElement('span');span.textContent=name;b.append(tile,span);
+   b.onclick=()=>{store.value=id;store.dispatchEvent(new Event('change'));render()};rail.append(b);
+  }
+ }
+ let history=safeParse('skidki.search.history.v1',[]);if(!Array.isArray(history))history=[];
+ const list=document.createElement('datalist');list.id='android-search-suggestions';document.body.append(list);search.setAttribute('list',list.id);
+ function suggest(){
+  const q=search.value.trim().toLocaleLowerCase('ru'), values=new Set(history.filter(x=>typeof x==='string'&&(!q||x.toLocaleLowerCase('ru').includes(q))));
+  if(q.length>=2)for(const p of data.items){if(values.size>=15)break;if(p.title.toLocaleLowerCase('ru').includes(q))values.add(p.title.slice(0,100))}
+  list.replaceChildren();for(const name of [...values].slice(0,15)){const o=document.createElement('option');o.value=name;list.append(o)}
+ }
+ function remember(){const q=search.value.trim();if(q){history=[q,...history.filter(x=>x!==q)].slice(0,10);save('skidki.search.history.v1',history);suggest()}}
+ search.addEventListener('focus',suggest);search.addEventListener('input',suggest);search.addEventListener('change',remember);search.addEventListener('keydown',e=>{if(e.key==='Enter'){remember();search.blur()}});
+ const city=document.createElement('input');city.type='text';city.placeholder='Все города';city.setAttribute('aria-label','Город цены');city.value=safeParse('skidki.city.v1','')||'';
+ const cityList=document.createElement('datalist');cityList.id='android-cities';city.setAttribute('list',cityList.id);document.body.append(cityList);
+ const region=document.createElement('label');region.className='android-city-filter';region.textContent='Город цены';region.append(city);
+ const parent=store.closest('label')||store;parent.parentElement.insertBefore(region,parent);
+ const note=document.createElement('small');note.textContent='Показываются общие цены и предложения выбранного города.';region.append(note);
+ function cities(){const names=new Set(['Киров','Кирово-Чепецк','Москва','Санкт-Петербург','Казань','Екатеринбург','Нижний Новгород','Пермь','Самара','Новосибирск','Краснодар']);for(const p of data.items)if(p.priceCity)names.add(p.priceCity);cityList.replaceChildren();for(const n of [...names].sort((a,b)=>a.localeCompare(b,'ru'))){const o=document.createElement('option');o.value=n;cityList.append(o)}}
+ city.addEventListener('focus',cities);city.addEventListener('change',()=>{save('skidki.city.v1',city.value.trim());render()});
+ const originalRender=render;
+ render=function(...args){
+  const original=data;
+  const regionName=city.value.trim().toLocaleLowerCase('ru');
+  try{data={...original,items:original.items.filter(p=>!['BRISTOL','KB'].includes(p.market)&&(!regionName||!p.priceCity||p.priceCity.toLocaleLowerCase('ru')===regionName))};return originalRender.apply(this,args)}
+  finally{data=original}
+ };
+ render();cities();
+})();
+"""
 p.write_text(s)
+with Path("app/site/style.css").open("a") as f:f.write("\n.android-city-filter{display:flex;flex-direction:column;gap:6px;min-width:0;font-size:13px;margin:6px 0}.android-city-filter input{width:100%;min-height:44px;border:0;border-radius:12px;padding:10px;background:#f1f2f5;color:#242424}.android-city-filter small{font-size:11px;opacity:.72}\n")
