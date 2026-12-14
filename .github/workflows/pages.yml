@@ -2,7 +2,7 @@ name: Skidki iOS — каталог и публикация
 on:
   push:
     branches: [main]
-    paths: ['Skidki-iOS.zip']
+    paths: ['Skidki-iOS.zip', '.github/workflows/pages.yml']
   workflow_dispatch:
   schedule:
     - cron: '17 */6 * * *'
@@ -15,7 +15,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   build:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 18
     steps:
       - uses: actions/checkout@v4
@@ -59,7 +59,7 @@ jobs:
           path: app/site
   deploy:
     needs: build
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
