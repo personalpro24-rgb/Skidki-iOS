@@ -28,7 +28,7 @@ async function device(req,env){const k=bearer(req);if(!/^[a-f0-9]{64}$/.test(k))
 async function route(req,env){
  const u=new URL(req.url),now=Date.now(),db=env.DB;
  if(req.method==='OPTIONS')return new Response(null,{status:204,headers:{'Access-Control-Allow-Origin':'*','Access-Control-Allow-Methods':'GET,POST,OPTIONS','Access-Control-Allow-Headers':'Content-Type,Authorization'}});
- if(req.method==='GET'&&u.pathname==='/health')return response({ok:true,version:1});
+ if(req.method==='GET'&&u.pathname==='/health')return response({ok:true,version:2,autoEnroll:env.AUTO_ENROLL!=='off'&&typeof env.ADMIN_SECRET==='string'&&env.ADMIN_SECRET.length>=32});
  if(req.method==='POST'&&u.pathname==='/admin/invite'){
   if(!await admin(req,env))return response({error:'unauthorized'},401);
   const code=random();await db.prepare('INSERT INTO invites(hash,expires) VALUES(?,?)').bind(await hash(code),now+DAY).run();return response({code,expires:now+DAY});
@@ -37,6 +37,24 @@ async function route(req,env){
   if(!await admin(req,env))return response({error:'unauthorized'},401);
   const x=await body(req);if(!/^[a-f0-9]{64}$/.test(x.deviceId||''))return response({error:'invalid id'},400);
   await db.prepare('UPDATE devices SET revoked=1 WHERE hash=?').bind(x.deviceId).run();return response({ok:true});
+ }
+ // Public enrollment is deliberately limited; a token only authorizes submissions, not administration.
+ if(req.method==='POST'&&u.pathname==='/enroll/auto'){
+  if(env.AUTO_ENROLL==='off'||typeof env.ADMIN_SECRET!=='string'||env.ADMIN_SECRET.length<32)return response({error:'registration disabled'},503);
+  const x=await body(req);
+  if(x.consent!==true||x.version!==1)return response({error:'consent required'},400);
+  const ip=req.headers.get('CF-Connecting-IP');
+  if(!ip||ip.length>100)return response({error:'network unavailable'},403);
+  const day=new Date(now).toISOString().slice(0,10);
+  const scoped=await hash(env.ADMIN_SECRET+'|enroll|'+day+'|'+ip);
+  const take=async(key,max)=>db.prepare('INSERT INTO quota(day,used) VALUES(?,1) ON CONFLICT(day) DO UPDATE SET used=used+1 WHERE used<? RETURNING used').bind(key,max).first();
+  // Daily pseudonym rather than a stored IP; prevent one address exhausting the global limit.
+  if(!await take('auto-ip:'+day+':'+scoped,3))return response({error:'network registration limit'},429);
+  if(!await take('auto-total:'+day,30))return response({error:'daily registration limit'},429);
+  const token=random(),id=await hash(token);
+  await db.prepare('INSERT INTO devices(hash,created) VALUES(?,?)').bind(id,now).run();
+  // The quota table uses separate namespaces from the daily product submission budget.
+  return response({token,deviceId:id});
  }
  if(req.method==='POST'&&u.pathname==='/enroll'){
   const x=await body(req);if(!/^[a-f0-9]{64}$/.test(x.code||''))return response({error:'invalid code'},400);

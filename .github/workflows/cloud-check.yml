@@ -1,0 +1,19 @@
+name: Cloud catalog checks
+on:
+  push:
+    paths: ['cloud/worker.mjs','cloud/test.mjs','cloud/test-auto.mjs','.github/workflows/cloud-check.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: |
+          node --check cloud/worker.mjs
+          node cloud/test.mjs
+          node cloud/test-auto.mjs
