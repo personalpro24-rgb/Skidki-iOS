@@ -2,7 +2,7 @@ name: Skidki iOS — каталог и публикация
 on:
   push:
     branches: [main]
-    paths: ['Skidki-iOS.zip', '.github/workflows/pages.yml', 'patch_ui.py', 'sync_android.py', 'test_sync.js']
+    paths: ['Skidki-iOS.zip', '.github/workflows/pages.yml', 'patch_ui.py', 'sync_android.py', 'test_sync.js', 'cloud/admin/**']
   workflow_dispatch:
   schedule:
     - cron: '17 */6 * * *'
@@ -28,6 +28,8 @@ jobs:
         run: |
           python3 patch_ui.py
           python3 sync_android.py
+          cp cloud/admin/invite.* app/site/
+          node --check app/site/invite.js
           node test_sync.js
           node --check app/site/app.js
       - uses: actions/setup-python@v5

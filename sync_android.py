@@ -46,3 +46,17 @@ s=s.replace("$('refresh').onclick=refresh","$('refresh').onclick=()=>refresh(tru
 s=s.replace("if(!document.hidden)refresh()},300000)","if(!document.hidden)refresh()},60000)")
 s=s.replace("Скидки · iOS 1.2","Скидки · iOS 1.3")
 p.write_text(s)
+
+
+# Optional shared cloud feed; keep original Android snapshot and Pages catalog.
+s=s.replace("async function refresh(manual=false){","\nlet cloudFeed=safeParse('skidki.cloud.catalog.v1',null),cloudState='';\nasync function loadCloudCatalog(){\n const now=Date.now(), controller=new AbortController(),timer=setTimeout(()=>controller.abort(),12000);\n try{\n  const fresh=new Map();let cursor='';\n  // Bound requests and cache the recent union across refreshes.\n  for(let page=0;page<5;page++){\n   const url=new URL('https://skidki-catalog.personalpro24.workers.dev/catalog');\n   url.searchParams.set('limit','100');if(cursor)url.searchParams.set('cursor',cursor);\n   const r=await fetch(url.href,{signal:controller.signal});\n   if(!r.ok)throw Error('HTTP '+r.status);\n   const v=await r.json();if(!Array.isArray(v.items)||v.items.length>100)throw Error('Invalid cloud catalog');\n   for(const p of v.items){if(p&&typeof p.key==='string'&&Number.isFinite(p.checked))fresh.set(p.key,p)}\n   if(!v.next)break;cursor=v.next;\n  }\n  const combined=new Map((cloudFeed?.items||[]).filter(p=>p.checked>now-7*86400000).map(p=>[p.key,p]));\n  for(const [key,p] of fresh){const old=combined.get(key);if(!old||p.checked>=old.checked){\n    const history=Array.isArray(old?.history)?old.history.slice(-89):[];\n    if(!history.length||history[history.length-1][1]!==p.price)history.push([p.checked,p.price]);\n    combined.set(key,{...p,history});\n  }}\n  cloudFeed={items:[...combined.values()].sort((a,b)=>b.checked-a.checked).slice(0,5000)};\n  save('skidki.cloud.catalog.v1',cloudFeed);cloudState='';\n }catch{cloudState='Облачная база временно недоступна'}finally{clearTimeout(timer)}\n}\n"+"async function refresh(manual=false){")
+old="await Promise.all([base(),loadAndroidCatalog()]);"
+assert s.count(old)==1
+s=s.replace(old,"await Promise.all([base(),loadAndroidCatalog(),loadCloudCatalog()]);")
+old="data=mergeAndroidCatalog(baseCatalog,androidFeed);"
+assert s.count(old)==1
+s=s.replace(old,"data=mergeAndroidCatalog(mergeAndroidCatalog(baseCatalog,androidFeed),cloudFeed);")
+s=s.replace("photo:safeURL(p.photo),price:p.price","photo:safeURL(p.photo)||old?.photo||'',price:p.price")
+s=s.replace("+(androidSyncState?' · '+androidSyncState:'')","+(cloudState?' · '+cloudState:androidSyncState?' · '+androidSyncState:'')")
+s=s.replace("Скидки · iOS 1.3","Скидки · iOS 1.4")
+p.write_text(s)
