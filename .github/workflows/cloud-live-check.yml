@@ -1,0 +1,28 @@
+name: Check live cloud catalog
+on:
+  push:
+    paths: ['.github/workflows/cloud-live-check.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Test live Worker health and catalog
+        run: |
+          python3 - <<'PY'
+          import json, urllib.request, urllib.error
+          base = 'https://skidki-catalog.personalpro24.workers.dev'
+          for path in ['/health','/catalog?limit=100']:
+              try:
+                  request=urllib.request.Request(base+path,headers={'Origin':'https://personalpro24-rgb.github.io','Accept':'application/json'})
+                  with urllib.request.urlopen(request,timeout=20) as r:
+                      d=json.load(r)
+                      print(path,'HTTP',r.status,'CORS',r.headers.get('Access-Control-Allow-Origin'))
+                      print({k:v for k,v in d.items() if k not in ('items','next')},'items',len(d.get('items',[])),'next',bool(d.get('next')))
+              except urllib.error.HTTPError as e:
+                  print(path,'HTTP',e.code,e.read(500).decode(errors='replace'))
+              except Exception as e:
+                  print(path,type(e).__name__,str(e))
+          PY
