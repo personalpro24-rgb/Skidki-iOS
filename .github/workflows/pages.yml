@@ -1,0 +1,69 @@
+name: Skidki iOS — каталог и публикация
+on:
+  push:
+    branches: [main]
+    paths: ['Skidki-iOS.zip']
+  workflow_dispatch:
+  schedule:
+    - cron: '17 */6 * * *'
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+concurrency:
+  group: skidki-ios-pages
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+      - name: Extract application
+        run: |
+          test -f Skidki-iOS.zip
+          unzip -q Skidki-iOS.zip 'site/*' 'scripts/*' -d app
+          if [ -f catalog.json ]; then cp catalog.json app/site/data/catalog.json; fi
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install catalog browser
+        run: |
+          python -m pip install playwright==1.51.0
+          python -m playwright install --with-deps chromium
+      - name: Collect prices
+        run: python app/scripts/collect.py
+      - name: Save catalog history
+        run: |
+          cp app/site/data/catalog.json catalog.json
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add catalog.json
+          if ! git diff --cached --quiet; then
+            git commit -m 'Update observed prices'
+            git push origin HEAD:main
+          fi
+      - name: Version application cache
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          import hashlib
+          root=Path('app/site'); h=hashlib.sha256()
+          for p in sorted(root.glob('*')):
+              if p.is_file(): h.update(p.read_bytes())
+          sw=root/'sw.js';sw.write_text(sw.read_text().replace('__BUILD__',h.hexdigest()[:16]))
+          PY
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: app/site
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy
+        id: deployment
+        uses: actions/deploy-pages@v4
