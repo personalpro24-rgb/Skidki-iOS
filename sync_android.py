@@ -352,3 +352,24 @@ assert s.count(needle)==1
 s=s.replace(needle,needle+";if(!q&&sort!=='old'&&sort!=='price'&&sort!=='discount')items=diverseProducts(items)")
 s=s.replace('Скидки · iOS 2.2','Скидки · iOS 2.3')
 p.write_text(s)
+
+# Apply the same title-quality and balanced category rules to the iPhone feed.
+s=p.read_text()
+needle="function diverseCategory(raw){"
+assert s.count(needle)==1
+s=s.replace(needle,r"""function validMarketplaceTitle(raw){
+ const t=String(raw||'').trim();
+ return t.length>=3&&!/^(?:с\s+)?(?:wb|вб|wildberries)\s*кошель|^(?:хорошая|лучшая|выгодная|супер)\s*цена|^(?:бренд проверен|скидка|акция|распродажа|оригинал|реклама|новинка|хит продаж|быстрый просмотр|в корзину|купить|доставка|фото|изображение|товар)(?:\s|$)/i.test(t);
+}
+"""+needle)
+needle="items.sort((a,b)=>sort==='old'?"
+assert s.count(needle)==1
+s=s.replace(needle,"items=items.filter(p=>p.market!=='WB'||validMarketplaceTitle(p.title));"+needle)
+needle="indices:[],pos:0"
+assert s.count(needle)==1
+s=s.replace(needle,"indices:[],pos:0") # positions also count how many products have been emitted
+needle="const heap=[],rank=b=>b.indices[b.pos];"
+assert s.count(needle)==1
+s=s.replace(needle,"const heap=[],rank=b=>b.pos*(ranked.length+1)+b.indices[b.pos];")
+s=s.replace("Скидки · iOS 2.3","Скидки · iOS 2.4")
+p.write_text(s)
