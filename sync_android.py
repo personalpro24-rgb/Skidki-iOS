@@ -387,3 +387,32 @@ b=s.index(" return 'other';",a)
 s=s[:a]+s[b:]
 s=s.replace("Скидки · iOS 2.4","Скидки · iOS 2.5")
 p.write_text(s)
+
+# Prevent visually similar product families and same-scan clusters.
+s=p.read_text()
+old="корм|наполнител|поводок|ошейник|зоотовар"
+assert s.count(old)==1
+s=s.replace(old,"корм|наполнител|повод(?:ок|к)|ошейник|шлейк|намордник|зоотовар|для собак|для кошек|для выгула|выгул|для животных|лежанк|когтеточк|переноск|лоток для|миска для животных")
+old=" if(diverseRules[3].test(title)"
+assert s.count(old)==1
+s=s.replace(old," if(diverseRules[10].test(title))return 'c10';\n"+old)
+a=s.index(" const heap=[],rank=",s.index("function diverseProducts(ranked)"))
+b=s.index(" return result;",a)
+s=s[:a]+""" const active=[...groups.values()],result=[],recentCategories=[],recentBatches=[];
+ const batch=p=>p.published>0?p.market+':'+p.published:'';
+ while(active.length){
+  let best=null,bestPenalty=Infinity;
+  for(const g of active){
+   const i=g.indices[g.pos],key=batch(ranked[i]);
+   const penalty=(g.key===recentCategories.at(-1)?100:0)+(key&&key===recentBatches.at(-1)?40:0)+(recentCategories.includes(g.key)?8:0)+(key&&recentBatches.includes(key)?4:0);
+   if(!best||penalty<bestPenalty||(penalty===bestPenalty&&(g.pos<best.pos||(g.pos===best.pos&&i<best.indices[best.pos])))){best=g;bestPenalty=penalty}
+  }
+  const p=ranked[best.indices[best.pos++]];result.push(p);
+  recentCategories.push(best.key);recentBatches.push(batch(p));
+  if(recentCategories.length>3)recentCategories.shift();
+  if(recentBatches.length>3)recentBatches.shift();
+  if(best.pos===best.indices.length)active.splice(active.indexOf(best),1);
+ }
+"""+s[b:]
+s=s.replace("Скидки · iOS 2.5","Скидки · iOS 2.6")
+p.write_text(s)
