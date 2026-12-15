@@ -291,3 +291,21 @@ html.write_text(z.replace('<script src="app.js" defer></script>','<script src="s
 sw=root/"sw.js";z=sw.read_text();assert "'./app.js'" in z
 sw.write_text(z.replace("'./app.js'","'./seed.js','./app.js'"))
 print("Startup products:",len(items))
+
+
+# Retain unknown-region public observations without treating them as local prices.
+s=p.read_text()
+def region_edit(old,new):
+    global s
+    assert s.count(old)==1, "iOS region sync anchor: "+old[:100]
+    s=s.replace(old,new)
+region_edit("const androidDomains={","function normalizedPriceCity(v){const c=typeof v==='string'?v.trim().slice(0,80):'';return /не подтвержд|не определ/i.test(c)?'':c;}\nconst androidDomains={")
+region_edit("city=typeof p.priceCity==='string'?p.priceCity.slice(0,80):''","city=normalizedPriceCity(p.priceCity)")
+region_edit("const key=[p.market,p.url,p.priceKind||'',p.priceCity||''].join('|'), old=map.get(key);","const priceCity=normalizedPriceCity(p.priceCity),key=[p.market,p.url,p.priceKind||'',priceCity].join('|'), old=map.get(key);")
+region_edit("map.set(key,{...p,photo:p.photo||old?.photo||''});","map.set(key,{...p,priceCity,photo:p.photo||old?.photo||''});")
+region_edit("const localCount=original.items.filter(p=>p.priceCity&&p.priceCity.toLocaleLowerCase('ru')===regionName).length;","const localCity=p=>normalizedPriceCity(p.priceCity).replace(/\\s*·\\s*выбран на сайте$/i,'').toLocaleLowerCase('ru');\n  const localCount=original.items.filter(p=>localCity(p)&&localCity(p)===regionName).length;")
+region_edit("(!regionName||!p.priceCity||p.priceCity.toLocaleLowerCase('ru')===regionName)","(!regionName||!localCity(p)||localCity(p)===regionName)")
+region_edit("if(p.priceCity)names.add(p.priceCity)","if(normalizedPriceCity(p.priceCity))names.add(normalizedPriceCity(p.priceCity).replace(/\\s*·\\s*выбран на сайте$/i,''))")
+s=s.replace("METRO:'metro-cc.ru'}","METRO:'metro-cc.ru',VKUSVILL:'vkusvill.ru'}")
+s=s.replace("Скидки · iOS 2.0","Скидки · iOS 2.1")
+p.write_text(s)
