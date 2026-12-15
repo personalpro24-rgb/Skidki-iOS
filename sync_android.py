@@ -584,3 +584,91 @@ z=html.read_text()
 old='<option value="new">Новые товары</option>'
 assert z.count(old)==1
 html.write_text(z.replace(old,'<option value="new">Свежие предложения</option><option value="discovery">Новые товары</option>'))
+
+
+# Minimize download, merge, storage and repaint work on slower iPhones/iPads.
+s=p.read_text()
+a=s.index("let fastDirectBusy=false,fastDirectSignature='';")
+b=s.index("setInterval(pollDirectCatalog,15000);",a)
+s=s[:a]+"""let fastDirectBusy=false,lastFallbackAt=0,lastApiAt=0;
+const seenFeeds=new Map();
+function feedSignature(n){
+ let h=2166136261;
+ for(const p of n.items){
+  const v=[p.market,p.url,p.priceKind,p.priceCity,p.checked,p.published,p.price,p.before,p.title,p.photo].join('|');
+  for(let i=0;i<v.length;i++)h=Math.imul(h^v.charCodeAt(i),16777619);
+ }
+ return n.items.length+':'+feedLatest(n)+':'+(h>>>0);
+}
+function acceptLive(n,key,source){
+ if(!n?.items?.length)return false;
+ const signature=feedSignature(n);
+ if(seenFeeds.get(key)!==signature){seenFeeds.set(key,signature);ingestAndroid(n,source)}
+ return true;
+}
+async function pollDirectCatalog(force=false){
+ if((document.hidden&&!force)||fastDirectBusy)return;
+ fastDirectBusy=true;
+ try{
+  const stamp='?t='+Date.now(),market=$('store').value;
+  const name=market&&/^[A-Z_]+$/.test(market)?market:'all';
+  const compact='live/'+name+'.json';
+  let primary=null,received=false;
+  try{
+   primary=await fetchFeed(catalogRoot+compact+stamp,5000);
+   received=acceptLive(primary,compact,'прямая лента');
+  }catch{}
+  const stale=!primary||Date.now()-feedLatest(primary)>90000;
+  if((stale||force)&&Date.now()-lastFallbackAt>30000){
+   lastFallbackAt=Date.now();
+   const fallback=[
+    ['./data/'+compact+stamp,'резервная лента',false],
+    [catalogRoot+'android-catalog.json'+stamp,'Android',false],
+    ['./data/android-current.json'+stamp,'резервный каталог',false]
+   ];
+   // Bypass a potentially stale raw CDN via GitHub's official API, at most
+   // once per 90 seconds per open client, only when needed.
+   if(stale&&Date.now()-lastApiAt>90000){lastApiAt=Date.now();fallback.push([catalogApi+compact+'?ref=main&t='+Date.now(),'GitHub API',true])}
+   await Promise.all(fallback.map(async ([url,source,api])=>{
+    try{const n=await fetchFeed(url,7000,api);if(acceptLive(n,source+':'+name,source))received=true}catch{}
+   }));
+  }
+  if(!received)androidSyncState='Нет связи с каталогом';
+ }finally{fastDirectBusy=false;render()}
+}
+"""+s[b:]
+s=s.replace("setInterval(pollDirectCatalog,15000);","setInterval(pollDirectCatalog,10000);")
+# Full archive work is no longer repeated every minute; the live feed is independent.
+s=s.replace("if(!document.hidden)refresh()},60000)","if(!document.hidden)refresh()},180000)")
+# Keep price history when an abbreviated live record arrives.
+old="map.set(key,{...p,priceCity,photo:p.photo||old?.photo||''});"
+assert s.count(old)==1
+s=s.replace(old,"map.set(key,{...p,priceCity,photo:p.photo||old?.photo||'',history:Array.isArray(p.history)&&p.history.length?p.history:old?.history||[]});")
+# Batch synchronous localStorage writes instead of repeating them for every source.
+old=" save('skidki.android.catalog.v1',androidFeed);\n publishCatalog();\n return feedLatest(n)>=oldLatest;"
+assert s.count(old)==1
+s=s.replace(old," queueCatalogSave();\n publishCatalog();\n return feedLatest(n)>=oldLatest;")
+old="function ingestAndroid(n,source='каталог'){"
+assert s.count(old)==1
+s=s.replace(old,"""let catalogSaveTimer=0;
+function flushCatalogSave(){if(catalogSaveTimer)clearTimeout(catalogSaveTimer);catalogSaveTimer=0;save('skidki.android.catalog.v1',androidFeed)}
+function queueCatalogSave(){if(!catalogSaveTimer)catalogSaveTimer=setTimeout(flushCatalogSave,1800)}
+window.addEventListener('pagehide',()=>{if(catalogSaveTimer)flushCatalogSave()});
+"""+old)
+# Do not recreate cards and reload their images on every poll if nothing visible changed.
+old="$('offers').replaceChildren(...items.slice(0,limit).map(card));"
+assert s.count(old)==1
+s=s.replace(old,"paintOfferCards(items);")
+old="function render(){const isFav=tab==='favorites';"
+assert s.count(old)==1
+s=s.replace(old,"""let lastPaintKey='';
+function paintOfferCards(items){
+ const visible=items.slice(0,limit);
+ const key=JSON.stringify([tab,...visible.map(p=>[p.key,p.title,p.price,p.before,p.discount,p.checked,p.photo,p.priceKind,p.priceCity,!!favorites[p.key],p.history?.length||0])]);
+ if(visible.length&&key===lastPaintKey)return;
+ lastPaintKey=key;
+ $('offers').replaceChildren(...visible.map(card));
+}
+"""+old)
+s=s.replace("Скидки · iOS 2.8","Скидки · iOS 2.9")
+p.write_text(s)

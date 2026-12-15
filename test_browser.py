@@ -49,6 +49,8 @@ try:
           rebuildCatalog();render();
         }""")
         page.locator('#offers .card').first.get_by_text('Свежая контрольная карточка',exact=True).wait_for(timeout=3000)
+        page.evaluate("window.__sameCard=document.querySelector('#offers .card');render()")
+        assert page.evaluate("window.__sameCard===document.querySelector('#offers .card')"), 'Unchanged feed must not recreate cards'
         assert not errors,errors
         print('Location, stores, city persistence and page runtime verified')
         browser.close()
