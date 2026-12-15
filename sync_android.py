@@ -497,3 +497,90 @@ old="const c=await caches.open(CACHE);try{const r=await fetch(e.request);if(r.ok
 new="const c=await caches.open(CACHE);const isData=u.pathname.includes('/data/');const key=isData?u.origin+u.pathname:e.request;try{const r=await fetch(e.request,isData?{cache:'no-store'}:{});if(r.ok)await c.put(key,r.clone());return r}catch{return await c.match(key)"
 assert z.count(old)==1
 sw.write_text(z.replace(old,new))
+
+
+# Refresh visible offers from the actual latest observations, independent of first discovery date.
+s=p.read_text()
+needle="items.sort((a,b)=>sort==='old'?a.published-b.published:sort==='price'?a.price-b.price:sort==='discount'?b.discount-a.discount:b.published-a.published);if(!q&&sort!=='old'&&sort!=='price'&&sort!=='discount')items=diverseProducts(items)"
+assert s.count(needle)==1
+s=s.replace(needle,"""items.sort((a,b)=>sort==='old'?a.published-b.published:sort==='price'?a.price-b.price:sort==='discount'?b.discount-a.discount:sort==='discovery'?b.published-a.published:(b.checked||0)-(a.checked||0)||b.published-a.published);if(!q&&sort==='new')items=freshDiverseProducts(items)""")
+needle="function render(){const isFav=tab==='favorites';"
+assert s.count(needle)==1
+s=s.replace(needle,"""function freshDiverseProducts(items){
+ // Balance categories within a recent time band, never put yesterday's
+ // products ahead of recently checked offers merely for variety.
+ const result=[];let group=[],start=0;
+ for(const p of items){
+  const time=p.checked||0;
+  if(group.length&&start-time>300000){result.push(...diverseProducts(group));group=[]}
+  if(!group.length)start=time;
+  group.push(p);
+ }
+ if(group.length)result.push(...diverseProducts(group));
+ return result;
+}
+"""+needle)
+# Safari before 16.4 lacks lookbehind; this equivalent boundary is sufficient for .test().
+s=s.replace("(?<![а-яa-z])(?:","(?:^|[^а-яa-z])(?:")
+# Let the user distinguish the latest successful download from product timestamps.
+needle="let lastAndroidFetch=0,lastFullArchive=0;"
+assert s.count(needle)==1
+s=s.replace(needle,needle+"let lastLiveReceived=0,lastLiveSource='';")
+needle="function ingestAndroid(n){"
+assert s.count(needle)==1
+s=s.replace(needle,"function ingestAndroid(n,source='каталог'){")
+needle=" lastAndroidFetch=Math.max(lastAndroidFetch,feedLatest(n));"
+assert s.count(needle)==1
+s=s.replace(needle,needle+"\n if(feedLatest(n)>=oldLatest){lastLiveReceived=Date.now();lastLiveSource=source;}")
+# Run independent compact-feed polling even during a slow complete archive refresh.
+a=s.index("let fastDirectBusy=false,fastDirectSignature='';")
+b=s.index("setInterval(pollDirectCatalog,15000);",a)
+s=s[:a]+"""let fastDirectBusy=false,fastDirectSignature='';
+async function pollDirectCatalog(force=false){
+ if((document.hidden&&!force)||fastDirectBusy)return;
+ fastDirectBusy=true;
+ try{
+  const stamp='?t='+Date.now(),market=$('store').value;
+  const name=market&&/^[A-Z_]+$/.test(market)?market:'all';
+  const compact='live/'+name+'.json';
+  const candidates=[
+   [catalogRoot+compact+stamp,'прямая лента'],
+   ['./data/'+compact+stamp,'резервная лента'],
+   [catalogRoot+'android-catalog.json'+stamp,'Android'],
+   ['./data/android-current.json'+stamp,'резервный каталог']
+  ];
+  let received=false;
+  await Promise.all(candidates.map(async ([url,source])=>{
+   try{
+    const n=await fetchFeed(url,10000);
+    if(!n.items.length)return;
+    received=true;
+    const signature=source+':'+n.items.length+':'+feedLatest(n);
+    if(signature===fastDirectSignature)return;
+    fastDirectSignature=signature;
+    // A selected store may be older than another store; merge per product,
+    // not by a global newest timestamp.
+    ingestAndroid(n,source);
+   }catch{}
+  }));
+  if(!received)androidSyncState='Нет связи с каталогом';
+ }finally{fastDirectBusy=false;render()}
+}
+"""+s[b:]
+needle="setInterval(pollDirectCatalog,15000);"
+assert s.count(needle)==1
+s=s.replace(needle,needle+"""
+$('store').addEventListener('change',()=>pollDirectCatalog(true));
+$('refresh').onclick=()=>{pollDirectCatalog(true);refresh(true);navigator.serviceWorker?.getRegistration().then(r=>r?.update()).catch(()=>{})};
+""")
+# Label last data receipt separately and surface stale product observations.
+needle="+(androidSyncState?' · '+androidSyncState:'')"
+assert s.count(needle)==1
+s=s.replace(needle,needle+"+(lastLiveReceived?' · Получено '+date(lastLiveReceived):'')")
+s=s.replace("Скидки · iOS 2.7","Скидки · iOS 2.8")
+p.write_text(s)
+html=Path("app/site/index.html")
+z=html.read_text()
+old='<option value="new">Новые товары</option>'
+assert z.count(old)==1
+html.write_text(z.replace(old,'<option value="new">Свежие предложения</option><option value="discovery">Новые товары</option>'))

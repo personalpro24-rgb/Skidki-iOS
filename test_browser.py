@@ -40,8 +40,28 @@ try:
         page.route('**/data/android-current.json*',lambda route: route.fulfill(json={'items':[{'market':'WB','title':'Тест обновления каталога','url':'https://www.wildberries.ru/catalog/999999999/detail.aspx','price':123,'before':246,'checked':__import__('time').time_ns()//1000000,'priceCity':''}]}))
         page.evaluate("pollDirectCatalog()")
         page.wait_for_function("data.items.some(p=>p.title==='Тест обновления каталога')",timeout=12000)
+        # A rechecked product must surface even when it was first found yesterday.
+        page.evaluate("""() => {
+          const now=Date.now();
+          const item={market:'WB',title:'Свежая контрольная карточка',url:'https://www.wildberries.ru/catalog/999999998/detail.aspx',price:199,before:398,checked:now+1000,published:now-86400000,priceCity:''};
+          ingestAndroid({items:[item]},'test');
+          $('store').value='WB';$('sort').value='new';$('search').value='';limit=30;
+          rebuildCatalog();render();
+        }""")
+        page.locator('#offers .card').first.get_by_text('Свежая контрольная карточка',exact=True).wait_for(timeout=3000)
         assert not errors,errors
         print('Location, stores, city persistence and page runtime verified')
         browser.close()
+        webkit=p.webkit.launch()
+        wp=webkit.new_page(viewport={'width':390,'height':844})
+        we=[]
+        wp.on('pageerror',lambda e: we.append(str(e)))
+        wp.route('https://**/*',lambda route: route.abort())
+        wp.goto(url,wait_until='domcontentloaded')
+        wp.locator('#offers .card').first.wait_for(state='visible',timeout=8000)
+        wp.get_by_role('button',name='Моё местоположение',exact=False).wait_for(state='visible')
+        assert not we,we
+        print('WebKit startup and catalog cards verified')
+        webkit.close()
 finally:
     server.shutdown()

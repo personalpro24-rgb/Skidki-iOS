@@ -27,6 +27,7 @@ jobs:
           if [ -f catalog.json ]; then cp catalog.json app/site/data/catalog.json; fi
           if [ -f android-archive.json ]; then cp android-archive.json app/site/data/android-archive.json; fi
           cp android-catalog.json app/site/data/android-current.json
+          if [ -d live ]; then cp -r live app/site/data/; fi
       - name: Apply storefront availability UI
         run: |
           python3 patch_ui.py
@@ -45,7 +46,7 @@ jobs:
         if: github.event_name != 'schedule' || github.event.schedule == '17 */6 * * *'
         run: |
           python -m pip install playwright==1.51.0
-          python -m playwright install --with-deps chromium
+          python -m playwright install --with-deps chromium webkit
       - name: Browser smoke test for location and current stores
         if: github.event_name != 'schedule' || github.event.schedule == '17 */6 * * *'
         run: python test_browser.py
