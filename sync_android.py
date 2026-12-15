@@ -416,3 +416,84 @@ s=s[:a]+""" const active=[...groups.values()],result=[],recentCategories=[],rece
 """+s[b:]
 s=s.replace("Скидки · iOS 2.5","Скидки · iOS 2.6")
 p.write_text(s)
+
+
+# Reliable iOS catalog transport: direct JSON, GitHub API fallback, and fresh same-origin snapshots.
+s=p.read_text()
+a=s.index("async function loadAndroidCatalog(){")
+b=s.index("let cloudFeed=",a)
+s=s[:a]+"""const catalogRoot='https://raw.githubusercontent.com/personalpro24-rgb/Skidki-iOS/main/';
+const catalogApi='https://api.github.com/repos/personalpro24-rgb/Skidki-iOS/contents/';
+let lastAndroidFetch=0,lastFullArchive=0;
+function feedLatest(n){return (n?.items||[]).reduce((max,p)=>Math.max(max,Number(p.checked)||0),0)}
+async function fetchFeed(url,ms=8000,api=false){
+ const c=new AbortController(),timer=setTimeout(()=>c.abort(),ms);
+ try{
+  const opts={cache:'no-store',signal:c.signal};
+  if(api)opts.headers={Accept:'application/vnd.github.raw+json'};
+  const r=await fetch(url,opts);if(!r.ok)throw Error('HTTP '+r.status);
+  const n=await r.json();if(!Array.isArray(n.items)||n.items.length>10000)throw Error('Invalid catalog');
+  return n;
+ }finally{clearTimeout(timer)}
+}
+function ingestAndroid(n){
+ if(!n?.items?.length)return false;
+ const oldLatest=feedLatest(androidFeed);
+ androidFeed=combineAndroidFeeds(androidFeed,n);
+ lastAndroidFetch=Math.max(lastAndroidFetch,feedLatest(n));
+ androidSyncState='';
+ save('skidki.android.catalog.v1',androidFeed);
+ publishCatalog();
+ return feedLatest(n)>=oldLatest;
+}
+async function loadAndroidCatalog(){
+ const stamp='?t='+Date.now(),jobs=[];
+ let fresh=false;
+ const receive=n=>{if(ingestAndroid(n)&&Date.now()-feedLatest(n)<300000)fresh=true;return n};
+ const attempt=(url,ms,api=false)=>fetchFeed(url,ms,api).then(receive).catch(()=>null);
+ jobs.push(attempt(catalogRoot+'android-catalog.json'+stamp,7000));
+ jobs.push(attempt('./data/android-current.json'+stamp,7000));
+ if(Date.now()-lastFullArchive>300000||!androidFeed?.items?.length){
+  lastFullArchive=Date.now();
+  jobs.push(attempt(catalogRoot+'android-archive.json'+stamp,10000));
+  jobs.push(attempt('./data/android-archive.json'+stamp,8000));
+ }
+ await Promise.all(jobs);
+ if(!fresh&&Date.now()-lastAndroidFetch>300000){
+  await attempt(catalogApi+'android-catalog.json?ref=main&t='+Date.now(),8000,true);
+ }
+ androidSyncState=Date.now()-Math.max(lastAndroidFetch,feedLatest(androidFeed))>600000?'Android: сохранённые данные':'';
+ return androidFeed;
+}
+"""+s[b:]
+a=s.index("let fastDirectBusy=false,fastDirectSignature='';")
+b=s.index("setInterval(pollDirectCatalog,15000);",a)
+s=s[:a]+"""let fastDirectBusy=false,fastDirectSignature='';
+async function pollDirectCatalog(){
+ if(document.hidden||fastDirectBusy)return;
+ fastDirectBusy=true;
+ try{
+  const stamp='?t='+Date.now();
+  const candidates=[catalogRoot+'android-catalog.json'+stamp,'./data/android-current.json'+stamp];
+  await Promise.all(candidates.map(async url=>{
+   try{
+    const n=await fetchFeed(url,6500),signature=n.items.length+':'+feedLatest(n);
+    if(signature===fastDirectSignature||feedLatest(n)<lastAndroidFetch)return;
+    fastDirectSignature=signature;ingestAndroid(n);
+   }catch{}
+  }));
+ }finally{fastDirectBusy=false}
+}
+"""+s[b:]
+# Older Safari compatibility and no misleading cloud failure hiding Android freshness.
+s=s.replace("recentCategories.at(-1)","recentCategories[recentCategories.length-1]").replace("recentBatches.at(-1)","recentBatches[recentBatches.length-1]")
+s=s.replace("+(cloudState?' · '+cloudState:androidSyncState?' · '+androidSyncState:'')","+(androidSyncState?' · '+androidSyncState:'')")
+s=s.replace("Скидки · iOS 2.6","Скидки · iOS 2.7")
+p.write_text(s)
+# Catalog cache keys are stable; always try the network before serving offline data.
+sw=Path("app/site/sw.js")
+z=sw.read_text()
+old="const c=await caches.open(CACHE);try{const r=await fetch(e.request);if(r.ok)await c.put(e.request,r.clone());return r}catch{return await c.match(e.request)"
+new="const c=await caches.open(CACHE);const isData=u.pathname.includes('/data/');const key=isData?u.origin+u.pathname:e.request;try{const r=await fetch(e.request,isData?{cache:'no-store'}:{});if(r.ok)await c.put(key,r.clone());return r}catch{return await c.match(key)"
+assert z.count(old)==1
+sw.write_text(z.replace(old,new))

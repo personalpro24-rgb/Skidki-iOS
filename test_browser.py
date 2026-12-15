@@ -33,6 +33,13 @@ try:
         assert page.evaluate("JSON.parse(localStorage.getItem('skidki.city.v1'))")=='Киров'
         page.reload(wait_until='domcontentloaded')
         page.wait_for_function("document.querySelector('.android-city-filter input')?.value==='Киров'",timeout=8000)
+        # Simulate iOS unable to reach raw GitHub; same-origin feed must still update.
+        page.unroute('https://**/*')
+        page.route('https://**/*',lambda route: route.abort())
+        page.evaluate("window.fetch=window.__originalFetch || window.fetch")
+        page.route('**/data/android-current.json*',lambda route: route.fulfill(json={'items':[{'market':'WB','title':'Тест обновления каталога','url':'https://www.wildberries.ru/catalog/999999999/detail.aspx','price':123,'before':246,'checked':__import__('time').time_ns()//1000000,'priceCity':''}]}))
+        page.evaluate("pollDirectCatalog()")
+        page.wait_for_function("data.items.some(p=>p.title==='Тест обновления каталога')",timeout=12000)
         assert not errors,errors
         print('Location, stores, city persistence and page runtime verified')
         browser.close()
