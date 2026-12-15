@@ -309,3 +309,34 @@ region_edit("if(p.priceCity)names.add(p.priceCity)","if(normalizedPriceCity(p.pr
 s=s.replace("METRO:'metro-cc.ru'}","METRO:'metro-cc.ru',VKUSVILL:'vkusvill.ru'}")
 s=s.replace("Скидки · iOS 2.0","Скидки · iOS 2.1")
 p.write_text(s)
+
+# Fast direct-export polling while iOS is visible; keep the slower complete
+# multi-source refresh at its existing cadence. No duplicate renders for an
+# unchanged snapshot, and never query the cloud write endpoint.
+s=p.read_text()
+needle="androidFeed=combineAndroidFeeds(window.__SKIDKI_SEED__,androidFeed);rebuildCatalog();render();refresh();"
+assert s.count(needle)==1
+s=s.replace(needle,needle+"""
+let fastDirectBusy=false,fastDirectSignature='';
+async function pollDirectCatalog(){
+ if(document.hidden||loading||fastDirectBusy)return;
+ fastDirectBusy=true;
+ const c=new AbortController(),timer=setTimeout(()=>c.abort(),8000);
+ try{
+  const r=await fetch('https://raw.githubusercontent.com/personalpro24-rgb/Skidki-iOS/main/android-catalog.json?t='+Date.now(),{cache:'no-store',signal:c.signal});
+  if(!r.ok)return;
+  const n=await r.json();if(!Array.isArray(n.items)||n.items.length>10000)return;
+  const signature=n.items.length+':'+n.items.reduce((max,p)=>Math.max(max,Number(p.checked)||0),0);
+  if(signature===fastDirectSignature)return;
+  fastDirectSignature=signature;
+  androidFeed=combineAndroidFeeds(androidFeed,n);
+  save('skidki.android.catalog.v1',androidFeed);
+  androidSyncState='';
+  publishCatalog();
+ }catch{}finally{clearTimeout(timer);fastDirectBusy=false}
+}
+setInterval(pollDirectCatalog,15000);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)pollDirectCatalog()});
+""")
+s=s.replace("Скидки · iOS 2.1","Скидки · iOS 2.2")
+p.write_text(s)
