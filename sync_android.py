@@ -373,3 +373,17 @@ assert s.count(needle)==1
 s=s.replace(needle,"const heap=[],rank=b=>b.pos*(ranked.length+1)+b.indices[b.pos];")
 s=s.replace("Скидки · iOS 2.3","Скидки · iOS 2.4")
 p.write_text(s)
+
+# Group inflected names and all skin/hair/body-care products consistently.
+s=p.read_text()
+old="шампун|крем|сыворотк|помад|тушь|косметик|мыло|дезодорант|гель|маск[аи]"
+assert s.count(old)==1
+s=s.replace(old,"шампун|крем|сыворотк|помад|тушь|косметик|мыл[оа]|дезодорант|антиперспирант|гел[ьяею]|пенк|пен[аыу]|умыван|очищени[ея]|скраб|бальзам|лосьон|тоник|мицелляр|парфюм|духи|мас[кч][аеио]|зубн|гигиен|ватн|маникюр|педикюр|лак для ногтей|расческ|заколк|резинки для волос")
+old=" const known=diverseRules.findIndex(r=>r.test(title));"
+assert s.count(old)==1
+s=s.replace(old," if(diverseRules[3].test(title)&&!title.includes('для обуви'))return 'c3';\n"+old)
+a=s.index(" for(const word of title.replace(",s.index("function diverseCategory(raw){"))
+b=s.index(" return 'other';",a)
+s=s[:a]+s[b:]
+s=s.replace("Скидки · iOS 2.4","Скидки · iOS 2.5")
+p.write_text(s)
