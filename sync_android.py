@@ -114,7 +114,7 @@ async function loadAndroidCatalog(){
 }
 """+s[b:]
 # Keep a stale mirror from preventing live cloud retrieval.
-s=s.replace("save('skidki.cloud.catalog.v1',cloudFeed);cloudState='';\n }catch{await loadDirectCloudCatalog()}","save('skidki.cloud.catalog.v1',cloudFeed);cloudState='';\n  if(!n.updated||Date.now()-n.updated>600000){await loadDirectCloudCatalog();if(cloudState&&cloudFeed.items.length)cloudState='Облако: сохранённые данные';}\n }catch{await loadDirectCloudCatalog()}")
+s=s.replace("save('skidki.cloud.catalog.v1',cloudFeed);cloudState='';\n }catch{await loadDirectCloudCatalog()}","save('skidki.cloud.catalog.v1',cloudFeed);cloudState='';\n  if(!(n.mirrored_at||n.updated)||Date.now()-(n.mirrored_at||n.updated)>600000){await loadDirectCloudCatalog();if(cloudState&&cloudFeed.items.length)cloudState='Облако: сохранённые данные';}\n }catch{await loadDirectCloudCatalog()}")
 s=s.replace("Скидки · iOS 1.5","Скидки · iOS 1.6")
 p.write_text(s)
 
