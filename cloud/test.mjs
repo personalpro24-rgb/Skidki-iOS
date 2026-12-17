@@ -1,1 +1,21 @@
 import assert from 'node:assert/strict';import {normalize} from './worker.mjs';const now=Date.now();const p={market:'WB',title:'Товар',url:'https://www.wildberries.ru/catalog/123/detail.aspx?a=b',price:100,before:200,checked:now};assert.equal(normalize(p,now).discount,50);assert.equal(normalize(p,now).url,'https://www.wildberries.ru/catalog/123/detail.aspx');assert.equal(normalize({...p,url:'https://wildberries.ru.evil.example/a'},now),null);assert.equal(normalize({...p,checked:now-3*86400000},now),null);assert.equal(normalize({...p,price:-1},now),null);console.log('validation passed');
+// Public cache tests: identical normalized requests hit cache; different pages and history do not.
+import worker from './worker.mjs';
+let reads=0; const memory=new Map(), pending=[];
+globalThis.caches={default:{match:async key=>memory.get(key.url)?.clone(),put:async(key,value)=>{memory.set(key.url,value)}}};
+const ctx={waitUntil:p=>pending.push(p)};
+const env={DB:{prepare:sql=>({bind:(...args)=>({all:async()=>{reads++; if(sql.includes('FROM products')){assert.ok(sql.includes('(checked,id)<(?,?)'));return {results:[]}} return {results:[]}}})})}};
+const get=async path=>{const r=await worker.fetch(new Request('https://catalog.example'+path),env,ctx);await Promise.all(pending);return r};
+assert.equal((await get('/catalog?limit=100')).status,200);
+assert.equal((await get('/catalog?extra=1&limit=100')).status,200);
+assert.equal(reads,1);
+assert.equal((await get('/catalog?limit=100&market=WB')).status,200);
+assert.equal(reads,2);
+assert.equal((await get('/catalog?market=invalid')).status,400);
+assert.equal(reads,2);
+assert.equal((await get('/history?id='+'a'.repeat(64))).status,200);
+assert.equal((await get('/history?id='+'a'.repeat(64)+'&extra=1')).status,200);
+assert.equal(reads,3);
+assert.equal((await get('/catalog?cursor=invalid')).status,400);
+assert.equal(reads,3);
+console.log('Public cache and validation passed');
