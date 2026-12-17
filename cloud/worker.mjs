@@ -25,7 +25,22 @@ async function body(req){
 const bearer=req=>{const x=req.headers.get('Authorization')||'';return x.startsWith('Bearer ')?x.slice(7):''};
 async function admin(req,env){const k=bearer(req);return !!env.ADMIN_SECRET&&k.length>=32&&k.length<=256&&(await hash(k))===(await hash(env.ADMIN_SECRET))}
 async function device(req,env){const k=bearer(req);if(!/^[a-f0-9]{64}$/.test(k))return null;const h=await hash(k);const d=await env.DB.prepare('SELECT hash FROM devices WHERE hash=? AND revoked=0').bind(h).first();return d?h:null}
-async function route(req,env){
+// Cache only validated public reads; never include authorization or device data.
+async function publicRead(req,ctx,params,load){
+ const u=new URL(req.url);
+ u.search='';
+ for(const [key,value] of params)if(value!=='')u.searchParams.set(key,String(value));
+ const key=new Request(u.href,{method:'GET'});
+ const cache=globalThis.caches?.default;
+ if(cache){try{const hit=await cache.match(key);if(hit)return hit}catch{}}
+ const result=await load();
+ if(cache&&ctx&&result.ok){
+  const copy=result.clone();
+  ctx.waitUntil(cache.put(key,copy).catch(()=>{}));
+ }
+ return result;
+}
+async function route(req,env,ctx){
  const u=new URL(req.url),now=Date.now(),db=env.DB;
  if(req.method==='OPTIONS')return new Response(null,{status:204,headers:{'Access-Control-Allow-Origin':'*','Access-Control-Allow-Methods':'GET,POST,OPTIONS','Access-Control-Allow-Headers':'Content-Type,Authorization'}});
  if(req.method==='GET'&&u.pathname==='/health')return response({ok:true,version:2,autoEnroll:env.AUTO_ENROLL!=='off'&&typeof env.ADMIN_SECRET==='string'&&env.ADMIN_SECRET.length>=32});
@@ -88,16 +103,20 @@ async function route(req,env){
   if(market&&!Object.hasOwn(domains,market))return response({error:'market'},400);
   const limit=Math.min(100,Math.max(1,parseInt(u.searchParams.get('limit')||'50',10)||50));
   const cursor=u.searchParams.get('cursor')||'';let t=now+1,id='~';
-  if(cursor){const parts=cursor.split(':');t=Number(parts[0]);id=parts[1];if(!Number.isSafeInteger(t)||!(/^[a-f0-9]{64}$/.test(id)))return response({error:'cursor'},400)}
-  const args=market?[market,now-7*DAY,t,t,id,limit]:[now-7*DAY,t,t,id,limit];
-  const rows=(await db.prepare('SELECT id,payload,checked,first_seen FROM products WHERE '+(market?'market=? AND ':'')+'checked>=? AND (checked<? OR (checked=? AND id<?)) ORDER BY checked DESC,id DESC LIMIT ?').bind(...args).all()).results;
+  if(cursor){const parts=cursor.split(':');t=Number(parts[0]);id=parts[1];if(parts.length!==2||!Number.isSafeInteger(t)||!(/^[a-f0-9]{64}$/.test(id)))return response({error:'cursor'},400)}
+  const args=market?[market,now-7*DAY,t,id,limit]:[now-7*DAY,t,id,limit];
+  return publicRead(req,ctx,[['market',market],['limit',limit],['cursor',cursor?t+':'+id:'']],async()=>{
+  const rows=(await db.prepare('SELECT id,payload,checked,first_seen FROM products WHERE '+(market?'market=? AND ':'')+'checked>=? AND (checked,id)<(?,?) ORDER BY checked DESC,id DESC LIMIT ?').bind(...args).all()).results;
   const last=rows.at(-1);return response({items:rows.map(r=>({...JSON.parse(r.payload),published:r.first_seen,id:r.id})),next:rows.length===limit?last.checked+':'+last.id:null},200,'public, max-age=60');
+  });
  }
  if(req.method==='GET'&&u.pathname==='/history'){
   const id=u.searchParams.get('id')||'';if(!/^[a-f0-9]{64}$/.test(id))return response({error:'id'},400);
+  return publicRead(req,ctx,[['id',id]],async()=>{
   const rows=(await db.prepare('SELECT checked,price FROM prices WHERE id=? AND checked>=? ORDER BY checked DESC LIMIT 90').bind(id,now-90*DAY).all()).results;return response({history:rows.reverse().map(p=>[p.checked,p.price])},200,'public, max-age=60');
+  });
  }
  return response({error:'not found'},404);
 }
 export {normalize};
-export default {async fetch(req,env){try{return await route(req,env)}catch(e){if(e instanceof SyntaxError||e.message==='too large'||e.message==='empty')return response({error:'bad request'},400);return response({error:'service unavailable'},503)}}};
+export default {async fetch(req,env,ctx){try{return await route(req,env,ctx)}catch(e){if(e instanceof SyntaxError||e.message==='too large'||e.message==='empty')return response({error:'bad request'},400);return response({error:'service unavailable'},503)}}};
