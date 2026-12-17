@@ -1,6 +1,12 @@
-name: Cloud catalog — deploy manually
+name: Cloud catalog — deploy
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['cloud/worker.mjs','cloud/schema.sql','cloud/test.mjs','cloud/wrangler.json','.github/workflows/cloud-deploy.yml']
+concurrency:
+  group: cloud-catalog-deployment
+  cancel-in-progress: false
 permissions:
   contents: read
 jobs:
